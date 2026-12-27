@@ -82,26 +82,8 @@
         .meme-display.chale img { width: 58%; margin: 20% auto; border: none; background: transparent; }
 
         .meme-option { width: 80%; max-width: 250px; border: 5px solid #000000; border-radius: 10px; cursor: pointer; margin: 6px 8px 15px; transition: 0.2s;}
-        .meme-option.video-vertical {
-            width: 42%; max-width: 170px; aspect-ratio: 9 / 16; object-fit: cover;
-            background: #000; display: inline-block; margin: 6px 8px; vertical-align: top;
-            border: 5px solid #000000; overflow: hidden; position: relative; box-sizing: content-box;
-        }
-        .meme-option.video-vertical canvas {
-            width: 100% !important; height: 100% !important; object-fit: cover; display: block;
-        }
         .meme-display { position: relative; display: inline-block; width: 80%; max-width: 300px; margin-bottom: 15px; }
-        .meme-display.video-card { width: 68%; max-width: 225px; }
         .meme-display img { width: 100%; border-radius: 10px; border: 5px solid #000000; display: block; }
-        .meme-display video,
-        .meme-display ogvjs {
-            width: calc(100% - 10px); height: auto; aspect-ratio: 9 / 16; object-fit: cover;
-            border-radius: 10px; border: 5px solid #000000; display: block; background: #000;
-            overflow: hidden; box-sizing: content-box; margin: 0 auto;
-        }
-        .meme-display ogvjs canvas {
-            width: 100% !important; height: 100% !important; object-fit: cover; display: block;
-        }
         .meme-text {
             position: absolute; width: 100%; text-align: center; color: white;
             font-family: 'Impact', sans-serif; font-size: 26px;
@@ -128,13 +110,13 @@
         .meme-top { top: 10px; }
         .meme-bottom { bottom: 10px; }
     </style>
-    <script src="https://cdn.jsdelivr.net/npm/ogv@1.8.9/dist/ogv.js"></script>
 </head>
 <body>
     <img id="langBtn" class="lang-btn" onclick="toggleLang()" alt="language" title="EN / ES">
 
     <div id="setupScreen">
         <h2 class="title" id="joinTitle">JOIN THE GAME</h2>
+        <div id="kickedNotice" style="display:none; background:#962d22; color:#fff; border:3px solid #fff; border-radius:10px; padding:10px 14px; margin:8px auto; max-width:420px; font-weight:bold;"></div>
         <input type="text" id="nameInput" placeholder="YOUR NICKNAME" maxlength="32">
         <div class="panel">
             <h3 id="designTitle">DESIGN YOUR LUCHADOR</h3>
@@ -164,7 +146,6 @@
             <h3 id="writeTitle">Write your best joke!</h3>
             <div id="captionPreviewBox" class="meme-display" style="margin-bottom: 10px;">
                 <img id="captionImage" src="" style="width: 100%; border-radius: 10px;">
-                <div id="captionVideoMount" style="display: none; width: 100%;"></div>
                 <div id="previewTop" class="meme-text meme-top"></div>
                 <div id="previewBottom" class="meme-text meme-bottom"></div>
             </div>
@@ -191,7 +172,6 @@
             <h3 id="teekoTitle">Build your meme!</h3>
             <div id="teekoPreviewBox" class="meme-display" style="margin-bottom: 10px;">
                 <img id="teekoImage" src="" style="width: 100%; border-radius: 10px;">
-                <div id="teekoVideoMount" style="display: none; width: 100%;"></div>
                 <div id="teekoTopPreview" class="meme-text meme-top"></div>
                 <div id="teekoBottomPreview" class="meme-text meme-bottom"></div>
             </div>
@@ -208,60 +188,12 @@
 
     <script>
         const SERVER_URL = "wss://game.shalomuwu.com";
-        if (window.OGVLoader) {
-            OGVLoader.base = "https://cdn.jsdelivr.net/npm/ogv@1.8.9/dist";
-        }
-        const CAN_PLAY_OGV_NATIVE = (() => {
-            try {
-                const v = document.createElement("video");
-                return !!(v.canPlayType && v.canPlayType('video/ogg; codecs="theora"').replace(/^no$/, ""));
-            } catch (e) {
-                return false;
-            }
-        })();
 
-        // ── Peer template cache (images & videos picked by other players) ──
-        // When any player picks an image or video template, the host broadcasts
+        // ── Peer template cache (images picked by other players) ──
+        // When any player picks an image template, the host broadcasts
         // PRELOAD,<url> so every phone caches and decodes it in memory while
         // captions are still being written — making voting completely lag-free.
         const peerImageCache = {};
-        const peerVideoBlobCache = {};
-        const peerVideoFetchInFlight = {};
-
-        // Creates a looping muted video element that plays .ogv natively on
-        // Android/Desktop and automatically falls back to OGVPlayer on iOS Safari.
-        // Uses in-memory Blob URLs when preloaded so playback starts instantaneously.
-        function createVideoElement(url, className, shouldLoop = true) {
-            const isOgv = /\.ogv(\?.*)?$/i.test(url || "");
-            const playUrl = peerVideoBlobCache[url] || url;
-            if (isOgv && !CAN_PLAY_OGV_NATIVE && window.OGVPlayer) {
-                const player = new OGVPlayer({ enableWebM: false });
-                if (className) player.className = className;
-                player.muted = true;
-                player.loop = shouldLoop;
-                player.src = playUrl;
-                if (shouldLoop) {
-                    player.addEventListener("ended", () => {
-                        try { player.currentTime = 0; player.play(); } catch (e) {}
-                    });
-                }
-                setTimeout(() => { try { player.play(); } catch (e) {} }, 30);
-                return player;
-            }
-            const vid = document.createElement("video");
-            vid.preload = "auto";
-            vid.src = playUrl;
-            vid.autoplay = true;
-            vid.loop = shouldLoop;
-            vid.muted = true;
-            vid.playsInline = true;
-            vid.setAttribute("playsinline", "");
-            vid.setAttribute("webkit-playsinline", "");
-            vid.setAttribute("muted", "");
-            if (className) vid.className = className;
-            setTimeout(() => { try { vid.play().catch(() => {}); } catch (e) {} }, 30);
-            return vid;
-        }
 
         // The real meme images hosted next to this page on GitHub Pages.
         // Meme templates: the phone SCANs the repo once per session to find
@@ -270,20 +202,9 @@
         // The scan moves in batches and stops at the first fully-empty batch.
         const IMAGE_DIR_URL = "https://shalomuwu.github.io/party-game/images/";
         const IMAGE_BASE_URL = "https://shalomuwu.github.io/party-game/images/meme";
-        const VIDEO_DIR_URL = "https://shalomuwu.github.io/party-game/videos/";
-        const VIDEO_BASE_URL = "https://shalomuwu.github.io/party-game/videos/vid";
-        const ALT_VIDEO_BASE_URL = "https://shalomuwu.github.io/party-game/videos/video";
         const SCAN_LIMIT = 400;  // absolute safety stop
         let imagePool = [];
-        let videoPool = [
-            VIDEO_DIR_URL + "vid1.ogv",
-            VIDEO_DIR_URL + "vid2.ogv",
-            VIDEO_DIR_URL + "vid3.ogv",
-            VIDEO_DIR_URL + "vid4.ogv",
-            VIDEO_DIR_URL + "vid5.ogv"
-        ];
         const imagePoolReady = new Promise(res => { window.__poolResolve = res; });
-        const videoPoolReady = new Promise(res => { window.__videoPoolResolve = res; });
 
         // ── Rolling 4-image batch preloader ──
         // Pre-picks and downloads the 4 images for the upcoming round as soon
@@ -292,7 +213,6 @@
         let shuffledImageDeck = [];
         let preloadedImageBatches = [];
         let preloadingInFlight = false;
-        let videosPrewarmed = false;
 
         function drawFromImageDeck(count) {
             const picked = [];
@@ -342,30 +262,9 @@
             });
         }
 
-        function preloadSingleVideo(url) {
-            if (!url) return Promise.resolve("");
-            if (peerVideoBlobCache[url]) return Promise.resolve(peerVideoBlobCache[url]);
-            if (peerVideoFetchInFlight[url]) return peerVideoFetchInFlight[url];
-            peerVideoFetchInFlight[url] = fetch(url, { cache: "force-cache" })
-                .then(r => r.ok ? r.blob() : null)
-                .then(blob => {
-                    if (blob && blob.size > 0) {
-                        peerVideoBlobCache[url] = URL.createObjectURL(blob);
-                    }
-                    return peerVideoBlobCache[url] || url;
-                })
-                .catch(() => url)
-                .finally(() => { delete peerVideoFetchInFlight[url]; });
-            return peerVideoFetchInFlight[url];
-        }
-
         function preloadMediaOnPhone(url) {
             if (!url) return;
-            if (isVideoUrl(url)) {
-                preloadSingleVideo(url);
-            } else {
-                preloadSingleImage(url);
-            }
+            preloadSingleImage(url);
         }
 
         async function ensurePreloadedBatches(targetBatches = 2, batchSize = 4) {
@@ -380,29 +279,11 @@
                     const items = await Promise.all(urls.map(u => preloadSingleImage(u)));
                     preloadedImageBatches.push(items);
                 }
-                // Once the upcoming image batches are cached, gently pre-warm
-                // the Round 4 videos in memory
-                if (!videosPrewarmed) {
-                    videosPrewarmed = true;
-                    prewarmVideosInBackground();
-                }
             } finally {
                 preloadingInFlight = false;
             }
         }
 
-        async function prewarmVideosInBackground() {
-            await videoPoolReady;
-            for (const vUrl of videoPool) {
-                try {
-                    await preloadSingleVideo(vUrl);
-                } catch (e) {}
-            }
-        }
-
-        function isVideoUrl(url) {
-            return /\.(mp4|webm|ogv|mov)(\?.*)?$/i.test(url || "");
-        }
         function isImageFile(name) {
             return /\.(jpe?g|png|webp)(\?.*)?$/i.test(name || "");
         }
@@ -419,11 +300,6 @@
                     im.src = url;
                 }));
         }
-        function probeVideo(url) {
-            return fetch(url, { method: "HEAD" })
-                .then(r => r.ok ? url : null)
-                .catch(() => null);
-        }
         async function probeNumber(n) {
             const j = await probeImage(IMAGE_BASE_URL + n + ".jpeg");
             if (j) return j;
@@ -431,17 +307,6 @@
             if (g) return g;
             await new Promise(r => setTimeout(r, 300));  // one retry: transient failures happen
             return probeImage(IMAGE_BASE_URL + n + ".jpeg");
-        }
-        async function probeVideoNumber(n) {
-            const v1 = await probeVideo(VIDEO_BASE_URL + n + ".ogv");
-            if (v1) return v1;
-            const v2 = await probeVideo(VIDEO_BASE_URL + n + ".mp4");
-            if (v2) return v2;
-            const v3 = await probeVideo(ALT_VIDEO_BASE_URL + n + ".ogv");
-            if (v3) return v3;
-            const v4 = await probeVideo(ALT_VIDEO_BASE_URL + n + ".mp4");
-            if (v4) return v4;
-            return null;
         }
         async function buildImagePool() {
             const found = [];
@@ -487,52 +352,9 @@
             // player is still on the Join / Luchador Designer screen!
             ensurePreloadedBatches(2, 4);
         }
-        async function buildVideoPool() {
-            const found = [];
-            try {
-                // Fast path: list the GitHub repo's videos/ directory directly
-                const resp = await fetch("https://api.github.com/repos/shalomuwu/party-game/contents/videos");
-                if (resp.ok) {
-                    const items = await resp.json();
-                    if (Array.isArray(items)) {
-                        for (const item of items) {
-                            if (item && item.name && isVideoUrl(item.name)) {
-                                found.push(VIDEO_DIR_URL + item.name);
-                            }
-                        }
-                    }
-                }
-            } catch (e) {}
-
-            if (found.length === 0) {
-                let n = 1;
-                let missStreak = 0;
-                const worker = async () => {
-                    while (n <= SCAN_LIMIT && missStreak < 10) {
-                        const my = n++;
-                        const u = await probeVideoNumber(my);
-                        if (u) { found.push(u); missStreak = 0; }
-                        else { missStreak++; }
-                    }
-                };
-                await Promise.all([worker(), worker(), worker(), worker()]);
-            }
-
-            if (found.length > 0) {
-                found.sort((a, b) => {
-                    const ma = a.match(/(\d+)\.(mp4|ogv|webm)/i);
-                    const mb = b.match(/(\d+)\.(mp4|ogv|webm)/i);
-                    return (ma ? parseInt(ma[1], 10) : 0) - (mb ? parseInt(mb[1], 10) : 0);
-                });
-                videoPool = found;
-            }
-            window.__videoPoolResolve();
-        }
         buildImagePool();
-        buildVideoPool();
 
         let socket, playerName = "", selectedImage = "", localTimer = null;
-        let isFinalRound = false;
         // The names currently up for voting (2 or 3). Buttons vote by INDEX
         // so names with apostrophes or quotes can't break the button.
         let currentMatchup = [];
@@ -590,75 +412,25 @@
             });
         }
 
-        // Fills the template picker with `count` different random 9:16 vertical videos
-        // for the Final 4th Round.
-        function showRandomVideos(count) {
-            document.getElementById("pickTitle").textContent = T("pick_video");
-            videoPoolReady.then(async () => {
-                if (videoPool.length === 0) {
-                    await buildVideoPool();
-                }
-                let pool = videoPool.slice();
-                let box = document.getElementById("imageChoices");
-                box.innerHTML = "";
-                count = Math.min(count, pool.length);
-                for (let k = 0; k < count; k++) {
-                    let idx = Math.floor(Math.random() * pool.length);
-                    let url = pool.splice(idx, 1)[0];
-                    let vid = createVideoElement(url, "meme-option video-vertical");
-                    vid.onclick = () => pickImage(url);
-                    // self-heal: a tile that fails to load swaps itself for
-                    // another video instead of staying a black rectangle
-                    const heal = () => {
-                        if (pool.length === 0) return;
-                        let nidx = Math.floor(Math.random() * pool.length);
-                        let nurl = pool.splice(nidx, 1)[0];
-                        pool.push(url); // give the failed one another chance later
-                        vid.removeEventListener("error", heal);
-                        let nvid = createVideoElement(nurl, "meme-option video-vertical");
-                        nvid.onclick = () => pickImage(nurl);
-                        nvid.addEventListener("error", () => setTimeout(() => { try { nvid.remove(); } catch(e){} }, 0), { once: true });
-                        vid.replaceWith(nvid);
-                    };
-                    vid.addEventListener("error", heal);
-                    // retry play once for blocked/slow autoplay (black tile fix)
-                    setTimeout(() => {
-                        try {
-                            if (vid.play && vid.paused && vid.readyState >= 2) vid.play().catch(() => {});
-                        } catch (e) {}
-                    }, 800);
-                    box.appendChild(vid);
-                }
-            });
-        }
-
         // Builds a meme card safely: caption text goes in via textContent,
         // so players can't break the screen by typing < or " in their jokes.
-        // Supports both 1:1 images and 9:16 vertical videos.
-        function makeMemeCard(imgUrl, topText, bottomText, name, shouldLoop = true) {
+        function makeMemeCard(imgUrl, topText, bottomText, name) {
             let card = document.createElement("div");
             card.className = "meme-display";
-            if (isVideoUrl(imgUrl)) {
-                card.classList.add("video-card");
-                let vid = createVideoElement(imgUrl, "", shouldLoop);
-                card.appendChild(vid);
+            let img;
+            if (!imgUrl && name && maskByName[name]) {
+                img = document.createElement("img");
+                img.src = maskByName[name];
+                card.classList.add("chale");
+            } else if (imgUrl && peerImageCache[imgUrl] && peerImageCache[imgUrl].complete) {
+                img = peerImageCache[imgUrl].cloneNode(false);
+                img.className = "";
+                img.onclick = null;
             } else {
-                if (isFinalRound) card.classList.add("video-card");
-                let img;
-                if (!imgUrl && name && maskByName[name]) {
-                    img = document.createElement("img");
-                    img.src = maskByName[name];
-                    card.classList.add("chale");
-                } else if (imgUrl && peerImageCache[imgUrl] && peerImageCache[imgUrl].complete) {
-                    img = peerImageCache[imgUrl].cloneNode(false);
-                    img.className = "";
-                    img.onclick = null;
-                } else {
-                    img = document.createElement("img");
-                    img.src = imgUrl;
-                }
-                card.appendChild(img);
+                img = document.createElement("img");
+                img.src = imgUrl;
             }
+            card.appendChild(img);
             let top = document.createElement("div");
             top.className = "meme-text meme-top";
             top.textContent = topText;
@@ -844,7 +616,7 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                 join_game: "JOIN THE GAME", nickname: "YOUR NICKNAME", join: "JOIN",
                 connecting: "CONNECTING...", design: "DESIGN YOUR LUCHADOR",
                 select_mask: "SELECT MASK", base: "BASE COLOR", accent: "ACCENT {0}",
-                pick: "Pick your template!", pick_video: "\uD83D\uDD25 VIDEO ROUND! Pick your video:",
+                pick: "Pick your template!",
                 write: "Write your best joke!",
                 top: "TOP TEXT", bottom: "BOTTOM TEXT", finish: "FINISH",
                 playing: "Playing as: {0}", waiting_host: "Waiting for Host...",
@@ -857,10 +629,6 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                 ultimate: "\uD83C\uDFC6 ULTIMATE WINNER: {0} \uD83C\uDFC6",
                 you_second: "\u26A1 YOU have to make a SECOND meme! Pick a template:",
                 other_second: "\u23F3 {0} has to make a second meme...",
-                final_you: "\uD83D\uDD25 VIDEO ROUND: {0} vs {1}! Make a video meme!",
-                final_spectator_caption: "\uD83D\uDD25 VIDEO ROUND: {0} vs {1} are making their video memes!",
-                final_spectator_vote: "\uD83D\uDD25 VIDEO ROUND! Spectators are voting...",
-                video_preview: "\uD83D\uDD25 VIDEO ROUND",
                 meme_preview: "\uD83D\uDC40 1v1 SHOWCASE",
                 text_phase_title: "\u270E WRITE YOUR TEXTS!",
                 texts_hint: "Type a line and press ENTER to save it (up to 7 each). Tap a saved line to delete it.",
@@ -871,14 +639,13 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                 pick_top: "Pick the TOP text",
                 pick_bottom: "Pick the BOTTOM text",
                 teeko_missing: "Pick a template, one TOP and one BOTTOM!",
-                final_you_everyone: "\uD83D\uDD25 VIDEO ROUND: EVERYONE makes a video meme!",
-                final_you_second: "\u26A1 Make your SECOND video meme!"
+                kicked: "You were removed from the game by the host."
             },
             es: {
                 join_game: "\u00DANETE AL JUEGO", nickname: "TU APODO", join: "UNIRME",
                 connecting: "CONECTANDO...", design: "DISE\u00D1A TU LUCHADOR",
                 select_mask: "ELIGE TU M\u00C1SCARA", base: "COLOR BASE", accent: "ACENTO {0}",
-                pick: "\u00A1Elige tu plantilla!", pick_video: "\uD83D\uDD25 \u00A1RONDA DE VIDEO! Elige tu video:",
+                pick: "\u00A1Elige tu plantilla!",
                 write: "\u00A1Escribe tu mejor broma!",
                 top: "TEXTO DE ARRIBA", bottom: "TEXTO DE ABAJO", finish: "LISTO",
                 playing: "Jugando como: {0}", waiting_host: "Esperando al anfitri\u00F3n...",
@@ -891,10 +658,6 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                 ultimate: "\uD83C\uDFC6 GANADOR ABSOLUTO: {0} \uD83C\uDFC6",
                 you_second: "\u26A1 \u00A1T\u00DA tienes que hacer un SEGUNDO meme! Elige una plantilla:",
                 other_second: "\u23F3 {0} tiene que hacer un segundo meme...",
-                final_you: "\uD83D\uDD25 RONDA DE VIDEO: \u00A1{0} vs {1}! \u00A1Crea un video meme!",
-                final_spectator_caption: "\uD83D\uDD25 RONDA DE VIDEO: \u00A1{0} vs {1} est\u00E1n creando sus video memes!",
-                final_spectator_vote: "\uD83D\uDD25 \u00A1RONDA DE VIDEO! Los espectadores est\u00E1n votando...",
-                video_preview: "\uD83D\uDD25 RONDA DE VIDEO",
                 meme_preview: "\uD83D\uDC40 PRESENTACI\u00D3N 1v1",
                 text_phase_title: "\u270E ESCRIBAN SUS TEXTOS!",
                 texts_hint: "Escribe una línea y presiona ENTER para guardarla (máx. 7 c/u). Toca una guardada para borrarla.",
@@ -905,8 +668,7 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                 pick_top: "Elige el texto de ARRIBA",
                 pick_bottom: "Elige el texto de ABAJO",
                 teeko_missing: "Elige plantilla, un texto de ARRIBA y uno de ABAJO!",
-                final_you_everyone: "\uD83D\uDD25 RONDA DE VIDEO: \u00A1TODOS crean un video meme!",
-                final_you_second: "\u26A1 \u00A1Crea tu SEGUNDO video meme!"
+                kicked: "El anfitri\u00F3n te sac\u00F3 de la partida."
             }
         };
         function T(key) {
@@ -935,7 +697,7 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
             document.getElementById("selectMaskTitle").textContent = T("select_mask");
             document.getElementById("lblBase").textContent = T("base");
             for (let i = 1; i <= 3; i++) document.getElementById("lblAcc" + i).textContent = T("accent", i);
-            document.getElementById("pickTitle").textContent = isFinalRound ? T("pick_video") : T("pick");
+            document.getElementById("pickTitle").textContent = T("pick");
             document.getElementById("writeTitle").textContent = T("write");
             document.getElementById("topTextInput").placeholder = T("top");
             document.getElementById("bottomTextInput").placeholder = T("bottom");
@@ -1070,7 +832,6 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
             const seconds = parseInt(parts[1]);
             const second = parts[2] || "";
             teekoMode = true;
-            isFinalRound = false;
             mySubmitted = false;
             textDrafts.tops = [];
             textDrafts.bottoms = [];
@@ -1159,21 +920,8 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
         function openTeekoCaption() {
             _hideAllGameScreens();
             const imgEl = document.getElementById("teekoImage");
-            const mount = document.getElementById("teekoVideoMount");
-            try { if (typeof stopVideoMount === "function") stopVideoMount(); } catch (e) {}
-            mount.innerHTML = "";
-            if (typeof isVideoUrl === "function" && isVideoUrl(selectedImage)) {
-                imgEl.style.display = "none";
-                imgEl.removeAttribute("src");
-                mount.style.display = "block";
-                if (typeof createVideoElement === "function") {
-                    mount.appendChild(createVideoElement(selectedImage, ""));
-                }
-            } else {
-                imgEl.style.display = "block";
-                imgEl.src = selectedImage;
-                mount.style.display = "none";
-            }
+            imgEl.style.display = "block";
+            imgEl.src = selectedImage;
             updateTeekoPreview();
             buildChoiceChips();
             document.getElementById("teekoCaptionScreen").style.display = "block";
@@ -1211,6 +959,8 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
         }
 
         function connectToServer() {
+            const kn = document.getElementById("kickedNotice");
+            if (kn) kn.style.display = "none";
             playerName = document.getElementById("nameInput").value.trim().replace(/,/g, "") || ("Player" + Math.floor(Math.random()*1000));
             document.getElementById("connectBtn").innerText = T("connecting");
             socket = new WebSocket(SERVER_URL);
@@ -1250,7 +1000,6 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                     textTopOpts = [];
                     textBotOpts = [];
                     if (window.__revealTimer) { clearInterval(window.__revealTimer); window.__revealTimer = null; }
-                    isFinalRound = false;
                     document.getElementById("topTextInput").value = "";
                     document.getElementById("bottomTextInput").value = "";
                     updateCaptionPreview();
@@ -1271,43 +1020,9 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                 if (command === "TEXTOPTS") { handleTextOpts(parts); }
                 if (command === "MEME_ROUND") { handleMemeRound(parts); }
 
-                if (command === "FINAL_ROUND") {
-                    // Format: FINAL_ROUND,seconds,finalist1,finalist2
-                    let seconds = parseInt(parts[1]);
-                    let finalistsNow = parts.slice(2);
-                    let f1 = finalistsNow[0] || "";
-                    let f2 = finalistsNow.length > 1 ? finalistsNow[1] : "";
-                    if (window.__revealTimer) { clearInterval(window.__revealTimer); window.__revealTimer = null; }
-                    isFinalRound = true;
-                    document.getElementById("topTextInput").value = "";
-                    document.getElementById("bottomTextInput").value = "";
-                    updateCaptionPreview();
-                    selectedImage = "";
-                    mySubmitted = false;
-
-                    document.getElementById("matchWinnerScreen").style.display = "none";
-                    document.getElementById("captionScreen").style.display = "none";
-                    document.getElementById("voteScreen").style.display = "none";
-
-                    let notice = document.getElementById("notice");
-                    notice.style.display = "block";
-
-                    if (finalistsNow.includes(playerName)) {
-                        notice.innerText = finalistsNow.length > 2
-                            ? T("final_you_everyone")
-                            : T("final_you", f1, f2);
-                        showRandomVideos(4);
-                        document.getElementById("imageScreen").style.display = "block";
-                    } else {
-                        document.getElementById("imageScreen").style.display = "none";
-                        notice.innerText = T("final_spectator_caption", f1, f2);
-                    }
-                    startLocalTimer(seconds);
-                }
-
                 if (command === "VIDEO_PREVIEW") {
                     // Format: VIDEO_PREVIEW,seconds,name,top,bottom,img
-                    // Shows one player's meme alone (7s for image rounds, exact video duration for Video Round) before voting opens.
+                    // Shows the left player's meme alone during the 1v1 image reveal.
                     let seconds = parseInt(parts[1]);
                     let name = parts[2] || "", top = parts[3] || "", bottom = parts[4] || "", img = parts[5] || "";
 
@@ -1317,13 +1032,9 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                     document.getElementById("matchWinnerScreen").style.display = "none";
 
                     let voteScreen = document.getElementById("voteScreen");
-                    voteScreen.querySelectorAll("video, ogvjs").forEach(v => {
-                        try { if (typeof v.pause === "function") v.pause(); } catch (e) {}
-                    });
                     voteScreen.style.display = "block";
-                    let previewTitle = (isFinalRound || isVideoUrl(img)) ? T("video_preview") : T("meme_preview");
-                    voteScreen.innerHTML = "<h3 style='color:#ffbe0b;'>" + previewTitle + "</h3>";
-                    voteScreen.appendChild(makeMemeCard(img, top, bottom, name, false));
+                    voteScreen.innerHTML = "<h3 style='color:#ffbe0b;'>" + T("meme_preview") + "</h3>";
+                    voteScreen.appendChild(makeMemeCard(img, top, bottom, name));
                     let nameRow = document.createElement("div");
                     nameRow.className = "vote-row";
                     nameRow.appendChild(maskAvatar(name));
@@ -1347,9 +1058,6 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                     document.getElementById("notice").style.display = "none";
 
                     let voteScreen = document.getElementById("voteScreen");
-                    voteScreen.querySelectorAll("video, ogvjs").forEach(v => {
-                        try { if (typeof v.pause === "function") v.pause(); } catch (e) {}
-                    });
                     voteScreen.style.display = "block";
 
                     currentMatchup = [];
@@ -1359,7 +1067,7 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                         let name = parts[base], top = parts[base + 1], bottom = parts[base + 2], img = parts[base + 3];
                         currentMatchup.push(name);
                         if (k > 0) voteScreen.appendChild(document.createElement("br"));
-                        voteScreen.appendChild(makeMemeCard(img, top, bottom, name, true));
+                        voteScreen.appendChild(makeMemeCard(img, top, bottom, name));
                         let voteRow = document.createElement("div");
                         voteRow.className = "vote-row";
                         voteRow.appendChild(maskAvatar(name));
@@ -1369,47 +1077,29 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                     startLocalTimer(seconds);
                 }
 
-                if (command === "FINAL_SPECTATOR_VOTE") {
-                    // Sent to the 2 finalists in Round 4 so they can watch the 1v1
-                    // video memes on their phone while spectators vote (finalists cannot vote).
-                    let seconds = parseInt(parts[1]);
-                    let count = parseInt(parts[2]);
-
-                    document.getElementById("captionScreen").style.display = "none";
-                    document.getElementById("imageScreen").style.display = "none";
+                if (command === "KICKED") {
+                    clearInterval(localTimer);
+                    if (window.__revealTimer) { clearInterval(window.__revealTimer); window.__revealTimer = null; }
+                    if (textsSendTimer) { clearTimeout(textsSendTimer); textsSendTimer = null; }
+                    _hideAllGameScreens();
                     document.getElementById("notice").style.display = "none";
-
-                    let voteScreen = document.getElementById("voteScreen");
-                    voteScreen.querySelectorAll("video, ogvjs").forEach(v => {
-                        try { if (typeof v.pause === "function") v.pause(); } catch (e) {}
-                    });
-                    voteScreen.style.display = "block";
-
-                    currentMatchup = [];
-                    voteScreen.innerHTML = "<h3 style='color:#ffbe0b;'>" + T("final_spectator_vote") + "</h3>";
-                    for (let k = 0; k < count; k++) {
-                        let base = 3 + k * 4;
-                        let name = parts[base], top = parts[base + 1], bottom = parts[base + 2], img = parts[base + 3];
-                        currentMatchup.push(name);
-                        if (k > 0) voteScreen.appendChild(document.createElement("br"));
-                        voteScreen.appendChild(makeMemeCard(img, top, bottom, name, true));
-                        let nameRow = document.createElement("div");
-                        nameRow.className = "vote-row";
-                        nameRow.appendChild(maskAvatar(name));
-                        let label = document.createElement("span");
-                        label.style.fontWeight = "bold";
-                        label.textContent = name;
-                        nameRow.appendChild(label);
-                        voteScreen.appendChild(nameRow);
+                    try { socket.close(); } catch (e) {}
+                    document.getElementById("gameScreen").style.display = "none";
+                    document.getElementById("setupScreen").style.display = "block";
+                    document.getElementById("connectBtn").innerText = T("join");
+                    const kn = document.getElementById("kickedNotice");
+                    if (kn) {
+                        kn.innerText = T("kicked");
+                        kn.style.display = "block";
                     }
-                    startLocalTimer(seconds);
+                    return;
                 }
 
                 if (command === "WAITING") {
                     let msg = parts.slice(1).join(",");
-                    document.getElementById("imageScreen").style.display = "none";
-                    document.getElementById("captionScreen").style.display = "none";
-                    document.getElementById("voteScreen").style.display = "none";
+                    clearInterval(localTimer);
+                    _hideAllGameScreens();
+                    document.getElementById("notice").style.display = "none";
                     let wm = document.getElementById("waitingMessage");
                     wm.innerText = msg || T("waiting_host");
                     wm.style.display = "block";
@@ -1442,11 +1132,10 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                         document.getElementById("topTextInput").value = "";
                         document.getElementById("bottomTextInput").value = "";
                         updateCaptionPreview();
-                        notice.innerText = isFinalRound ? T("final_you_second") : T("you_second");
+                        notice.innerText = T("you_second");
                         document.getElementById("textPhaseScreen").style.display = "none";
                         document.getElementById("teekoCaptionScreen").style.display = "none";
-                        if (isFinalRound) showRandomVideos(4);
-                        else showRandomTemplates(4);
+                        showRandomTemplates(4);
                         document.getElementById("imageScreen").style.display = "block";
                     } else {
                         // everyone else keeps their picker/caption screen —
@@ -1498,8 +1187,8 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                         let pointsLabel = document.createElement("h3");
                         pointsLabel.style.color = "yellow";
                         pointsLabel.textContent = T("points", points);
-                        let card = makeMemeCard(imgUrl, topT, botT, winner, false);
-                        let mediaEl = card.querySelector("img, video, ogvjs");
+                        let card = makeMemeCard(imgUrl, topT, botT, winner);
+                        let mediaEl = card.querySelector("img");
                         if (mediaEl) mediaEl.style.borderColor = "yellow";
                         winnerScreen.appendChild(title);
                         winnerScreen.appendChild(pointsLabel);
@@ -1561,16 +1250,6 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
             if (botEl) botEl.textContent = document.getElementById("bottomTextInput").value;
         }
 
-        function stopVideoMount() {
-            const mount = document.getElementById("captionVideoMount");
-            if (!mount) return;
-            Array.from(mount.children).forEach(ch => {
-                try { if (typeof ch.pause === "function") ch.pause(); } catch (e) {}
-            });
-            mount.innerHTML = "";
-            mount.style.display = "none";
-        }
-
         function pickImage(imgUrl) {
             selectedImage = imgUrl;
             document.getElementById("imageScreen").style.display = "none";
@@ -1580,21 +1259,9 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
                 return;
             }
             document.getElementById("captionScreen").style.display = "block";
-            const previewBox = document.getElementById("captionPreviewBox");
             const imgEl = document.getElementById("captionImage");
-            const mount = document.getElementById("captionVideoMount");
-            stopVideoMount();
-            if (isVideoUrl(selectedImage)) {
-                previewBox.classList.add("video-card");
-                imgEl.style.display = "none";
-                imgEl.removeAttribute("src");
-                mount.style.display = "block";
-                mount.appendChild(createVideoElement(selectedImage, ""));
-            } else {
-                previewBox.classList.remove("video-card");
-                imgEl.style.display = "block";
-                imgEl.src = selectedImage;
-            }
+            imgEl.style.display = "block";
+            imgEl.src = selectedImage;
             updateCaptionPreview();
             socket.send("PICKED," + playerName + "," + imgUrl);
         }
@@ -1603,7 +1270,6 @@ const MASK_ART = [{"name":"CLASSIC","w":100.0,"h":100.0,"fam":{"c1":["45A69F","3
             let t = document.getElementById("topTextInput").value.trim().replace(/,/g, "");
             let b = document.getElementById("bottomTextInput").value.trim().replace(/,/g, "");
             mySubmitted = true;
-            stopVideoMount();
             socket.send("SUBMIT_MEME," + playerName + "," + t + "," + b + "," + selectedImage);
             document.getElementById("captionScreen").style.display = "none";
             document.getElementById("waitingMessage").innerText = T("submitted");
